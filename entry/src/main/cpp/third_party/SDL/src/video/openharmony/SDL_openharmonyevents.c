@@ -120,7 +120,7 @@ static SDL_Scancode MapOHKeycodeToSDLScancode(const OH_NativeXComponent_KeyCode 
         //KEYMAP(EXPLORER = 2052,
         //KEYMAP(ENVELOPE = 2053,
         KEYMAP(ENTER, RETURN);
-        KEYMAP(DEL, DELETE);
+        KEYMAP(DEL, BACKSPACE);
         KEYMAP(GRAVE, GRAVE);
         KEYMAP(MINUS, MINUS);
         KEYMAP(EQUALS, EQUALS);
@@ -136,7 +136,7 @@ static SDL_Scancode MapOHKeycodeToSDLScancode(const OH_NativeXComponent_KeyCode 
         KEYMAP(PAGE_UP, PAGEUP);
         KEYMAP(PAGE_DOWN, PAGEDOWN);
         KEYMAP(ESCAPE, ESCAPE);
-        //KEYMAP(FORWARD_DEL = 2071,
+        KEYMAP(FORWARD_DEL, DELETE);
         KEYMAP(CTRL_LEFT, LCTRL);
         KEYMAP(CTRL_RIGHT, RCTRL);
         KEYMAP(CAPS_LOCK, CAPSLOCK);
@@ -384,6 +384,67 @@ static SDL_Scancode MapOHKeycodeToSDLScancode(const OH_NativeXComponent_KeyCode 
     return SDL_SCANCODE_UNKNOWN;
 }
 
+// OpenHarmony key events only carry key codes, not composed text. Generate
+// the printable character for a key press so SDL_EVENT_TEXT_INPUT is emitted.
+static void SDL_OpenHarmonySendTextInput(OH_NativeXComponent_KeyEvent *event, SDL_Scancode scancode)
+{
+    SDL_Keymod mod = SDL_GetModState();
+    bool lock = false;
+
+    if (OH_NativeXComponent_GetKeyEventCapsLockState(event, &lock) == 0) {
+        if (lock) {
+            mod |= SDL_KMOD_CAPS;
+        } else {
+            mod &= ~SDL_KMOD_CAPS;
+        }
+    }
+    if (OH_NativeXComponent_GetKeyEventNumLockState(event, &lock) == 0) {
+        if (lock) {
+            mod |= SDL_KMOD_NUM;
+        } else {
+            mod &= ~SDL_KMOD_NUM;
+        }
+    }
+
+    if (mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) {
+        return;
+    }
+
+    const bool numpad_digit = (mod & SDL_KMOD_NUM) != 0;
+    SDL_Keycode keycode = SDLK_UNKNOWN;
+    switch (scancode) {
+        case SDL_SCANCODE_KP_0: if (numpad_digit) keycode = '0'; break;
+        case SDL_SCANCODE_KP_1: if (numpad_digit) keycode = '1'; break;
+        case SDL_SCANCODE_KP_2: if (numpad_digit) keycode = '2'; break;
+        case SDL_SCANCODE_KP_3: if (numpad_digit) keycode = '3'; break;
+        case SDL_SCANCODE_KP_4: if (numpad_digit) keycode = '4'; break;
+        case SDL_SCANCODE_KP_5: if (numpad_digit) keycode = '5'; break;
+        case SDL_SCANCODE_KP_6: if (numpad_digit) keycode = '6'; break;
+        case SDL_SCANCODE_KP_7: if (numpad_digit) keycode = '7'; break;
+        case SDL_SCANCODE_KP_8: if (numpad_digit) keycode = '8'; break;
+        case SDL_SCANCODE_KP_9: if (numpad_digit) keycode = '9'; break;
+        case SDL_SCANCODE_KP_PERIOD: if (numpad_digit) keycode = '.'; break;
+        case SDL_SCANCODE_KP_DIVIDE: keycode = '/'; break;
+        case SDL_SCANCODE_KP_MULTIPLY: keycode = '*'; break;
+        case SDL_SCANCODE_KP_MINUS: keycode = '-'; break;
+        case SDL_SCANCODE_KP_PLUS: keycode = '+'; break;
+        case SDL_SCANCODE_KP_EQUALS: keycode = '='; break;
+        default:
+            keycode = SDL_GetKeyFromScancode(scancode, mod, false);
+            break;
+    }
+
+    if (keycode == SDLK_UNKNOWN || (keycode & SDLK_SCANCODE_MASK) != 0 ||
+        keycode < 0x20 || keycode == 0x7F) {
+        return;
+    }
+
+    char text[8];
+    char *end = SDL_UCS4ToUTF8(keycode, text);
+    *end = '\0';
+    SDL_SendKeyboardText(text);
+}
+
 void SDL_OpenHarmonyDispatchTouchEvent(void *component, void *window)
 {
     OH_NativeXComponent *xcomponent = (OH_NativeXComponent *) component;
@@ -574,6 +635,9 @@ void SDL_OpenHarmonyDispatchKeyEvent(void *component, void *window)
     }
 
     SDL_SendKeyboardKey((Uint64) timestamp, SDL_DEFAULT_KEYBOARD_ID, keycode, scancode, down);
+    if (down) {
+        SDL_OpenHarmonySendTextInput(event, scancode);
+    }
 }
 
 // Called from the ArkTS shell (Javascript thread) when its ESC shortcut fired.

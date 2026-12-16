@@ -305,9 +305,11 @@ void save_config_on_quit(lua_State* L) {
         lua_pushvalue(L, -2);  // TheApp as self
         if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
           log_lua_error_text("quit", lua_tostring(L, -1));
+          lua_pop(L, 1);  // error message; TheApp stays on the stack
         }
+      } else {
+        lua_pop(L, 1);
       }
-      lua_pop(L, 1);
     }
   }
   lua_settop(L, top);

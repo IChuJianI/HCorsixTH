@@ -17,6 +17,18 @@ export const consumeWindowModeRequest: () => number;
 // 0: nothing pending, -1: hide the pointer, otherwise SDL_SystemCursor + 1.
 export const consumeCursorRequest: () => number;
 
+export interface PointerLocation {
+  valid: boolean;
+  displayId: number;
+  // Screen coordinates in px, only meaningful when valid is true.
+  x: number;
+  y: number;
+}
+
+// Current pointer position on the screen; valid is false while this app is
+// not focused or no mouse pointer is available.
+export const getPointerLocation: () => PointerLocation;
+
 // 0: nothing pending, 1: export the saves, 2: import saves.
 export const consumeSaveTransferRequest: () => number;
 

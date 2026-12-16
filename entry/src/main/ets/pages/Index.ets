@@ -25,7 +25,6 @@ struct Index {
   private desiredFullscreen: boolean = false;
   private lastRefullscreenMs: number = 0;
   private fitAttempts: number = 0;
-  private gameHovered: boolean = true;
   private gameCursorHidden: boolean = true;
   private gameCursorStyle: pointer.PointerStyle = pointer.PointerStyle.DEFAULT;
   private appliedVisible: boolean = true;
@@ -304,7 +303,11 @@ struct Index {
     }
   }
 
-  // ---- game cursor (the game draws its own cursor; hide the system pointer) ----
+  // ---- game cursor ----
+  // Inside the game content the game draws its own cursor and asks for the
+  // system pointer to be hidden; everywhere else (asset extraction, first-run
+  // import, window title bar/borders, other windows or displays) the system
+  // pointer stays visible.
 
   private pollCursor(): void {
     const request = sdl.consumeCursorRequest();
@@ -316,8 +319,36 @@ struct Index {
         this.gameCursorStyle = this.toPointerStyle(request - 1);
       }
     }
-    if (this.gameHovered) {
-      this.applyCursor(false);
+    const inGame = this.isPointerOverGame();
+    const wantVisible = !inGame || !this.gameCursorHidden;
+    const wantStyle = inGame && wantVisible ? this.gameCursorStyle : pointer.PointerStyle.DEFAULT;
+    this.applyCursor(wantVisible, wantStyle);
+  }
+
+  private isPointerOverGame(): boolean {
+    const win = this.mainWindow;
+    if (this.view !== 'game' || win === undefined) {
+      return false;
+    }
+    try {
+      const props = win.getWindowProperties();
+      if (!win.isFocused()) {
+        return false;
+      }
+      const loc = sdl.getPointerLocation();
+      if (!loc.valid) {
+        return false;
+      }
+      if (props.displayId !== undefined && props.displayId !== loc.displayId) {
+        return false;
+      }
+      const rect = this.getUIContext().getComponentUtils().getRectangleById('SDL_XComponent');
+      const left = rect.screenOffset.x;
+      const top = rect.screenOffset.y;
+      return loc.x >= left && loc.x < left + rect.size.width &&
+        loc.y >= top && loc.y < top + rect.size.height;
+    } catch (e) {
+      return false;
     }
   }
 
@@ -344,41 +375,27 @@ struct Index {
     }
   }
 
-  private async applyCursor(force: boolean): Promise<void> {
-    const wantVisible = !this.gameCursorHidden;
-    const wantStyle = this.gameCursorStyle;
-    if (!force && wantVisible === this.appliedVisible &&
-      (!wantVisible || wantStyle === this.appliedStyle)) {
-      return;
+  private applyCursor(wantVisible: boolean, wantStyle: pointer.PointerStyle): void {
+    if (wantVisible !== this.appliedVisible) {
+      try {
+        pointer.setPointerVisibleSync(wantVisible);
+        this.appliedVisible = wantVisible;
+        hilog.info(DOMAIN, TAG, 'pointer visible=%{public}s', wantVisible ? 'true' : 'false');
+      } catch (e) {
+        const err = e as BusinessError;
+        hilog.warn(DOMAIN, TAG, 'set pointer visible failed: %{public}s',
+          err.message !== undefined ? err.message : String(e));
+      }
     }
-    this.appliedVisible = wantVisible;
-    this.appliedStyle = wantStyle;
-    try {
-      if (!wantVisible) {
-        await pointer.setPointerVisible(false);
-        return;
+    if (wantVisible && wantStyle !== this.appliedStyle && this.windowId >= 0) {
+      try {
+        pointer.setPointerStyleSync(this.windowId, wantStyle);
+        this.appliedStyle = wantStyle;
+      } catch (e) {
+        const err = e as BusinessError;
+        hilog.warn(DOMAIN, TAG, 'set pointer style failed: %{public}s',
+          err.message !== undefined ? err.message : String(e));
       }
-      await pointer.setPointerVisible(true);
-      if (this.windowId >= 0) {
-        await pointer.setPointerStyle(this.windowId, wantStyle);
-      }
-    } catch (e) {
-      const err = e as BusinessError;
-      hilog.warn(DOMAIN, TAG, 'apply cursor failed: %{public}s',
-        err.message !== undefined ? err.message : String(e));
-    }
-  }
-
-  private async restoreSystemCursor(): Promise<void> {
-    this.appliedVisible = true;
-    this.appliedStyle = pointer.PointerStyle.DEFAULT;
-    try {
-      await pointer.setPointerVisible(true);
-      if (this.windowId >= 0) {
-        await pointer.setPointerStyle(this.windowId, pointer.PointerStyle.DEFAULT);
-      }
-    } catch (e) {
-      hilog.warn(DOMAIN, TAG, 'restore cursor failed');
     }
   }
 
@@ -997,11 +1014,6 @@ struct Index {
     }
   }
 
-  private skipImport(): void {
-    this.status = '';
-    this.view = 'game';
-  }
-
   @Builder
   private ImportView() {
     Column() {
@@ -1027,14 +1039,6 @@ struct Index {
         .enabled(!this.busy)
         .onClick(() => {
           this.pickFolder();
-        })
-      Button('跳过（直接启动）')
-        .width(300)
-        .height(40)
-        .margin({ top: 14 })
-        .enabled(!this.busy)
-        .onClick(() => {
-          this.skipImport();
         })
       if (this.busy) {
         LoadingProgress()
@@ -1064,13 +1068,19 @@ struct Index {
           .id('SDL_XComponent')
           .width('100%')
           .height('100%')
-          .onHover((isHover: boolean) => {
-            this.gameHovered = isHover;
-            if (isHover) {
-              this.applyCursor(true);
-            } else {
-              this.restoreSystemCursor();
-            }
+          .focusable(true)
+          .defaultFocus(true)
+          .focusOnTouch(true)
+          .onAppear(() => {
+            setTimeout(() => {
+              try {
+                this.getUIContext().getFocusController().requestFocus('SDL_XComponent');
+              } catch (e) {
+              }
+            }, 50);
+          })
+          .onHover(() => {
+            this.pollCursor();
           })
       } else if (this.view === 'import') {
         this.ImportView()

@@ -47,6 +47,9 @@ void OH_ResourceManager_CloseRawFile64(RawFile64 *rawFile) __attribute__((__avai
 bool OH_ResourceManager_GetRawFileDescriptor64(const RawFile64 *rawFile, RawFileDescriptor64 *descriptor) __attribute__((__availability__(ohos, introduced=11.0.0)));
 bool OH_ResourceManager_ReleaseRawFileDescriptor64(const RawFileDescriptor64 *descriptor) __attribute__((__availability__(ohos, introduced=11.0.0)));
 
+// !!! FIXME: <multimodalinput/oh_input_manager.h> does not compile as C (it refers to OH_PixelmapNative without the struct tag). Declare the one function we use here.
+int OH_Input_GetPointerLocation(int32_t *displayId, double *displayX, double *displayY) __attribute__((__availability__(ohos, introduced=20.0.0)));
+
 #include <window_manager/oh_display_manager.h>
 
 // !!! FIXME: these are defined as "const uint32_t VARNAME = VALUE;" in native_interface_xcomponent.h, which becomes a global variable in _our_ C code! Maybe C++ handles this differently...?
@@ -1332,6 +1335,30 @@ static napi_value SDL_JS_ConsumeCursorRequest(napi_env env, napi_callback_info i
     return CreateNapiInt(env, SDL_SetAtomicInt(&cursor_request, 0));
 }
 
+// ArkTS calls this to find out where the pointer is on the screen. It only
+// succeeds while this app is focused, which the shell uses to show the system
+// pointer whenever the pointer is outside the game content (title bar, another
+// window, etc.).
+static napi_value SDL_JS_GetPointerLocation(napi_env env, napi_callback_info info)
+{
+    (void) info;
+    int32_t display_id = -1;
+    double x = 0.0;
+    double y = 0.0;
+    const int result = OH_Input_GetPointerLocation(&display_id, &x, &y);
+    napi_value retval = CreateNapiObject(env);
+    napi_value jx = NULL;
+    napi_value jy = NULL;
+    const bool valid = result == 0 &&
+        napi_create_double(env, x, &jx) == napi_ok &&
+        napi_create_double(env, y, &jy) == napi_ok;
+    SetNapiObjField(env, retval, "valid", GetNapiBoolean(env, valid));
+    SetNapiObjField(env, retval, "displayId", CreateNapiInt(env, valid ? (int) display_id : -1));
+    SetNapiObjField(env, retval, "x", valid ? jx : CreateNapiInt(env, 0));
+    SetNapiObjField(env, retval, "y", valid ? jy : CreateNapiInt(env, 0));
+    return retval;
+}
+
 // Called by the app (game thread) when the player asks to export or import the
 // save data; ArkTS performs the actual file handling.
 SDL_DECLSPEC void SDLCALL SDL_OHOS_RequestSaveTransfer(int mode)
@@ -1421,6 +1448,7 @@ static napi_value SDL_Init_Native_Interfaces(napi_env env, napi_value exports)
         { "consumeWindowModeRequest", NULL, SDL_JS_ConsumeWindowModeRequest, NULL, NULL, NULL, napi_default, NULL },
         { "consumeWindowSizeRequest", NULL, SDL_JS_ConsumeWindowSizeRequest, NULL, NULL, NULL, napi_default, NULL },
         { "consumeCursorRequest", NULL, SDL_JS_ConsumeCursorRequest, NULL, NULL, NULL, napi_default, NULL },
+        { "getPointerLocation", NULL, SDL_JS_GetPointerLocation, NULL, NULL, NULL, napi_default, NULL },
         { "consumeSaveTransferRequest", NULL, SDL_JS_ConsumeSaveTransferRequest, NULL, NULL, NULL, napi_default, NULL },
         { "reportSaveTransferResult", NULL, SDL_JS_ReportSaveTransferResult, NULL, NULL, NULL, napi_default, NULL },
         { "reportWindowMode", NULL, SDL_JS_ReportWindowMode, NULL, NULL, NULL, napi_default, NULL },

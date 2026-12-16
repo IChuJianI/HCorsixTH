@@ -168,6 +168,10 @@ bool OPENHARMONY_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Pr
     SDL_SetMouseFocus(window);
     SDL_SetKeyboardFocus(window);
 
+    // The game relies on text input events but never calls SDL_StartTextInput(),
+    // which would also pop up the on-screen keyboard.
+    window->text_input_active = true;
+
     data = (SDL_WindowData *)SDL_calloc(1, sizeof(*data));
     if (!data) {
         result = false;
