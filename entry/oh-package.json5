@@ -1,0 +1,11 @@
+{
+  "name": "entry",
+  "version": "1.0.0",
+  "description": "HCorsixTH - HarmonyOS port of CorsixTH (open-source reimplementation of Theme Hospital)",
+  "main": "",
+  "author": "李晨 (IChuJianI)",
+  "license": "MIT",
+  "dependencies": {
+    "libSDL3.so": "file:./src/main/cpp/types/libSDL3"
+  }
+}

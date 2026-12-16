@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "CorsixTH 鸿蒙移植版（HCorsixTH）"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "CorsixTH（《主题医院》开源重制版）的 HarmonyOS 移植版本"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "HCorsixTH"
+    }
+  ]
+}
